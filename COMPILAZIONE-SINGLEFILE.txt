@@ -1,0 +1,72 @@
+# ISTRUZIONI PER COMPILAZIONE SINGLE-FILE
+
+Questo progetto è configurato per creare un eseguibile standalone che include tutti i riferimenti (OpenTK, ecc).
+
+## METODO 1: Usa il file batch (PIÙ FACILE)
+
+1. Apri una finestra di comando nella cartella del progetto
+2. Esegui: `Compila-SingleFile.bat`
+3. Troverai l'eseguibile completo in: `publish\GLSLViewer.exe`
+4. La cartella `publish` conterrà tutto ciò che serve (exe + shader)
+
+## METODO 2: Da Visual Studio
+
+1. Tasto destro sul progetto → "Publish..."
+2. Crea un nuovo profilo di pubblicazione:
+   - Target: Folder
+   - Location: scegli una cartella (es. "publish")
+3. Clicca "Show all settings" e configura:
+   - Configuration: Release
+   - Target Framework: net8.0-windows
+   - Target Runtime: win-x64
+   - Deployment Mode: Self-contained
+   - File publish options:
+     ✓ Produce single file
+     ✓ Enable ReadyToRun compilation
+4. Clicca "Publish"
+5. Copia manualmente i file shader (shadertoy.glsl e shader.vert) nella cartella di output
+
+## METODO 3: Da linea di comando
+
+Apri una finestra di comando nella cartella del progetto ed esegui:
+
+```
+dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
+```
+
+Poi copia i file shader:
+```
+copy shadertoy.glsl publish\
+copy shader.vert publish\
+```
+
+## Risultato
+
+Otterrai un singolo eseguibile `GLSLViewer.exe` di circa 60-80 MB che include:
+- Tutti i riferimenti .NET
+- Tutte le librerie OpenTK
+- Il runtime .NET (non serve installare .NET sul computer di destinazione!)
+- **I simboli di debug (PDB) incorporati nell'eseguibile** - nessun file .pdb separato
+
+IMPORTANTE: I file shader (shadertoy.glsl e shader.vert) devono comunque essere nella stessa cartella dell'eseguibile!
+
+## Vantaggi
+
+✓ Un solo file .exe (+ i file shader)
+✓ Nessuna DLL esterna
+✓ Funziona anche su computer senza .NET installato
+✓ Facile da distribuire
+
+## Svantaggi
+
+✗ File più grande (60-80 MB invece di pochi KB)
+✗ Primo avvio leggermente più lento (estrazione interna)
+
+## Distribuzione
+
+Per distribuire il programma, basta zippare la cartella `publish` con tutto il contenuto:
+- GLSLViewer.exe
+- shadertoy.glsl
+- shader.vert
+
+L'utente finale dovrà solo estrarre lo zip ed eseguire GLSLViewer.exe!
