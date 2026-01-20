@@ -20,6 +20,10 @@ namespace GLSLViewer
         private bool _mouseInitialized = false;
         private Vector2 _initialMousePosition;
 
+        // Stato mouse per uniforme iMouse (compatibilità Shadertoy)
+        private bool _mouseButtonDown = false;
+        private Vector4 _iMouseValue = Vector4.Zero;
+
         private readonly float[] _vertices = {
             // Posizioni          // Coordinate texture
             -1.0f, -1.0f, 0.0f,  0.0f, 0.0f,
@@ -115,11 +119,38 @@ void main()
             CursorState = CursorState.Hidden;
             GL.ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
 
-            // Carica gli shader
-            string vertexShaderSource = File.ReadAllText("shader.vert");
+            // Carica gli shader con gestione errori
+            string vertexShaderSource;
+            string shadertoyCode;
 
-            // Carica il codice Shadertoy e wrappalo
-            string shadertoyCode = File.ReadAllText("shadertoy.glsl");
+            try
+            {
+                vertexShaderSource = File.ReadAllText("shader.vert");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"ERRORE: Impossibile caricare shader.vert: {ex.Message}");
+                Console.WriteLine("Assicurati che il file shader.vert sia nella stessa directory dell'eseguibile.");
+                Console.WriteLine("Premi un tasto per uscire...");
+                Console.ReadKey();
+                Close();
+                return;
+            }
+
+            try
+            {
+                shadertoyCode = File.ReadAllText("shadertoy.glsl");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"ERRORE: Impossibile caricare shadertoy.glsl: {ex.Message}");
+                Console.WriteLine("Assicurati che il file shadertoy.glsl sia nella stessa directory dell'eseguibile.");
+                Console.WriteLine("Premi un tasto per uscire...");
+                Console.ReadKey();
+                Close();
+                return;
+            }
+
             string fragmentShaderSource = WrapShadertoyCode(shadertoyCode);
 
             // Compila vertex shader
@@ -131,7 +162,11 @@ void main()
             if (vertexSuccess == 0)
             {
                 string infoLog = GL.GetShaderInfoLog(_vertexShader);
-                Console.WriteLine($"Errore compilazione vertex shader:\n{infoLog}");
+                Console.WriteLine($"ERRORE CRITICO: Compilazione vertex shader fallita:\n{infoLog}");
+                Console.WriteLine("Premi un tasto per uscire...");
+                Console.ReadKey();
+                Close();
+                return;
             }
 
             // Compila fragment shader
@@ -143,7 +178,11 @@ void main()
             if (fragmentSuccess == 0)
             {
                 string infoLog = GL.GetShaderInfoLog(_fragmentShader);
-                Console.WriteLine($"Errore compilazione fragment shader:\n{infoLog}");
+                Console.WriteLine($"ERRORE CRITICO: Compilazione fragment shader fallita:\n{infoLog}");
+                Console.WriteLine("Premi un tasto per uscire...");
+                Console.ReadKey();
+                Close();
+                return;
             }
 
             // Crea il programma shader
@@ -156,7 +195,11 @@ void main()
             if (linkSuccess == 0)
             {
                 string infoLog = GL.GetProgramInfoLog(_shaderProgram);
-                Console.WriteLine($"Errore linking programma shader:\n{infoLog}");
+                Console.WriteLine($"ERRORE CRITICO: Linking programma shader fallito:\n{infoLog}");
+                Console.WriteLine("Premi un tasto per uscire...");
+                Console.ReadKey();
+                Close();
+                return;
             }
 
             // Pulizia shader dopo il linking
@@ -227,14 +270,16 @@ void main()
             // iFrameRate (float): FPS
             int frameRateLocation = GL.GetUniformLocation(_shaderProgram, "iFrameRate");
             if (frameRateLocation != -1)
-                GL.Uniform1(frameRateLocation, 1.0f / (float)args.Time);
+            {
+                float frameRate = (float)args.Time > 0.0f ? 1.0f / (float)args.Time : 60.0f;
+                GL.Uniform1(frameRateLocation, frameRate);
+            }
 
             // iMouse (vec4): posizione mouse
             int mouseLocation = GL.GetUniformLocation(_shaderProgram, "iMouse");
             if (mouseLocation != -1)
             {
-                // xy = posizione corrente, zw = posizione click (non implementato per ora)
-                GL.Uniform4(mouseLocation, MouseState.X, MouseState.Y, 0.0f, 0.0f);
+                GL.Uniform4(mouseLocation, _iMouseValue);
             }
 
             // iDate (vec4): anno, mese, giorno, secondi
@@ -282,9 +327,6 @@ void main()
             SwapBuffers();
         }
 
-        // NOTA: Aggiungi questa variabile nella classe:
-        // private int _frameCounter = 0;
-
         protected override void OnUpdateFrame(FrameEventArgs args)
         {
             base.OnUpdateFrame(args);
@@ -297,12 +339,42 @@ void main()
                 return;
             }
 
-            // Calcola il movimento del mouse
+            // Aggiorna iMouse secondo la specifica Shadertoy
+            // Y è invertito (0 in basso, altezza in alto)
+            float mouseX = MouseState.X;
+            float mouseY = Size.Y - MouseState.Y;
+
+            if (MouseState.IsButtonDown(MouseButton.Left))
+            {
+                if (!_mouseButtonDown)
+                {
+                    // Primo click - salva posizione iniziale in zw
+                    _iMouseValue.Z = mouseX;
+                    _iMouseValue.W = mouseY;
+                    _mouseButtonDown = true;
+                }
+                // Aggiorna posizione corrente in xy mentre il pulsante è premuto
+                _iMouseValue.X = mouseX;
+                _iMouseValue.Y = mouseY;
+            }
+            else
+            {
+                if (_mouseButtonDown)
+                {
+                    // Pulsante rilasciato - inverti il segno di zw per indicare "rilasciato"
+                    _iMouseValue.Z = -Math.Abs(_iMouseValue.Z);
+                    _iMouseValue.W = -Math.Abs(_iMouseValue.W);
+                    _mouseButtonDown = false;
+                }
+            }
+
+            // Calcola il movimento del mouse per uscita automatica
             Vector2 currentMousePosition = new Vector2(MouseState.X, MouseState.Y);
             float mouseDelta = Vector2.Distance(currentMousePosition, _initialMousePosition);
 
-            // Se il mouse si è mosso di almeno 5 pixel, esci
-            if (mouseDelta > 5.0f)
+            // Se il mouse si è mosso di almeno 10 pixel, esci
+            // Soglia aumentata per evitare uscite accidentali su schermi ad alta risoluzione
+            if (mouseDelta > 10.0f)
             {
                 Console.WriteLine("Movimento del mouse rilevato. Uscita...");
                 Close();
